@@ -4,22 +4,28 @@
 mod config;
 #[macro_use]
 mod logger;
+mod setup;
 mod twitch;
 
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use tauri::State;
 use twitch::{AppError, CategoryPage, TwitchCli};
 
-struct AppState {
+pub struct AppState {
     cfg: config::Config,
+    /// Full path of the Twitch CLI, or None if it isn't on this PC.
+    /// Updated by the setup wizard.
+    cli_path: RwLock<Option<String>>,
     /// Broadcaster ID from config.ini, or looked up once from the CLI login.
     broadcaster_id: Mutex<Option<String>>,
+    setup: setup::SetupState,
 }
 
 impl AppState {
     fn cli(&self) -> TwitchCli {
-        TwitchCli { exe: self.cfg.twitch_cli_path.clone() }
+        let exe = self.cli_path.read().unwrap().clone();
+        TwitchCli::new(exe.unwrap_or_else(|| self.cfg.twitch_cli_path.clone()))
     }
 
     fn broadcaster_id(&self) -> Result<String, AppError> {
@@ -44,8 +50,10 @@ struct CurrentCategory {
 struct AppInfo {
     version: &'static str,
     debug: bool,
+    simulate_setup: bool,
     config_path: String,
     log_path: String,
+    cli_path: Option<String>,
 }
 
 #[tauri::command(async)]
@@ -89,8 +97,10 @@ fn app_info(state: State<AppState>) -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         debug: state.cfg.debug,
+        simulate_setup: state.cfg.simulate_setup,
         config_path: state.cfg.path.display().to_string(),
         log_path: logger::log_path().map(|p| p.display().to_string()).unwrap_or_default(),
+        cli_path: state.cli_path.read().unwrap().clone(),
     }
 }
 
@@ -130,7 +140,7 @@ fn show_debug_console() {
 }
 
 fn main() {
-    let mut cfg = config::load();
+    let cfg = config::load();
     if cfg.debug {
         #[cfg(windows)]
         show_debug_console();
@@ -138,18 +148,26 @@ fn main() {
     logger::init(cfg.debug);
     log_info!("==== Twitch Category Picker {} starting ====", env!("CARGO_PKG_VERSION"));
     // Done after the logger starts so every path it tries ends up in the log.
-    cfg.twitch_cli_path = config::resolve_twitch_cli(&cfg.twitch_cli_path);
+    let cli_path = config::resolve_twitch_cli(&cfg.twitch_cli_path);
     log_info!(
-        "config: {} | debug={} | twitch_cli_path={} | broadcaster_id={}",
+        "config: {} | debug={} | simulate_setup={} | twitch_cli_path={} -> {} | broadcaster_id={}",
         cfg.path.display(),
         cfg.debug,
+        cfg.simulate_setup,
         cfg.twitch_cli_path,
+        cli_path.as_deref().unwrap_or("NOT FOUND (setup wizard will open)"),
         cfg.broadcaster_id.as_deref().unwrap_or("(auto)")
     );
 
-    let state = AppState { broadcaster_id: Mutex::new(cfg.broadcaster_id.clone()), cfg };
+    let state = AppState {
+        broadcaster_id: Mutex::new(cfg.broadcaster_id.clone()),
+        cli_path: RwLock::new(cli_path),
+        setup: setup::SetupState::default(),
+        cfg,
+    };
 
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             top_categories,
@@ -158,7 +176,17 @@ fn main() {
             set_category,
             app_info,
             log_from_ui,
-            open_url
+            open_url,
+            setup::setup_status,
+            setup::setup_install_scoop,
+            setup::setup_install_cli,
+            setup::setup_configure,
+            setup::setup_login,
+            setup::setup_cancel,
+            setup::setup_test,
+            setup::setup_finish,
+            setup::setup_use_cli_path,
+            setup::pick_folder
         ])
         .run(tauri::generate_context!());
 

@@ -16,17 +16,20 @@ You can copy `TwitchCategoryPicker.exe` anywhere. The UI is built into it.
 
 ## Before first use
 
-The app uses the Twitch CLI and your own login. If it isn't set up yet, open the app, click the **?** at the bottom of the sidebar and follow **Twitch-Cli Setup & Details**. The login needs the `channel:manage:broadcast` scope:
+The app uses the Twitch CLI and your own login. If the CLI can't be found or isn't set up, the **setup wizard** opens by itself on every start. It installs Scoop and the Twitch CLI in the background (no terminal), helps you register your Twitch app, and logs you in with one click on **Authorize**. You can run it again any time from **Settings (gear icon) > Redo Setup Wizard**, or point it at an existing `twitch.exe` with **Specify Path**.
 
-```
-twitch token -u -s "channel:manage:broadcast"
-```
+The only part done in a browser is registering the Twitch app (dev.twitch.tv, once) and clicking Authorize. Twitch has no way to do those without a browser.
+
+### Testing the wizard without a VM
+
+Set `simulate_setup=true` in config.ini and restart. The wizard opens on every start and every step runs its real checks (PowerShell version, admin rights, execution policy, network, Git, your Client ID/Secret checked with Twitch, a real browser login), but nothing on the PC changes: installs are skipped, config.ini isn't written, and the Twitch CLI is pointed at a throwaway config in `%LOCALAPPDATA%\TwitchCategoryPicker\setup-simulation` that is deleted when the wizard closes. The Details panel and the log show `[Simulation] Would run: ...` for every skipped command.
 
 ## config.ini (created next to the exe on first launch)
 
 | Key | Default | What it does |
 |---|---|---|
 | `debug` | `false` | `true` opens a console window with live logs |
+| `simulate_setup` | `false` | `true` always opens the setup wizard and simulates it (real checks, no changes) |
 | `broadcaster_id` | blank | Your channel ID. Blank = looked up from your CLI login |
 | `twitch_cli_path` | `twitch` | Command or full path for the Twitch CLI |
 
@@ -38,6 +41,7 @@ Logs: `logs\app.log` next to the exe (falls back to `%LOCALAPPDATA%\TwitchCatego
 build.bat                 one-click release build
 src-tauri/src/main.rs     app start, config, commands the UI calls
 src-tauri/src/twitch.rs   runs the Twitch CLI (hidden) and reads its JSON
+src-tauri/src/setup.rs    setup wizard backend: Scoop / Twitch CLI install, configure, login (all hidden)
 src-tauri/src/config.rs   config.ini
 src-tauri/src/logger.rs   log file
 ui/index.html, styles.css
@@ -45,6 +49,8 @@ ui/js/router.js           sidebar pages: registerPage(), navigate(), setPageEnab
 ui/js/pages/browse.js     category grid, search, Set Category
 ui/js/pages/home.js       Home placeholder (disabled for now)
 ui/js/pages/faq.js        FAQ page: registerFaqSection()
+ui/js/pages/settings.js   Settings page (Redo Setup Wizard)
+ui/js/setup/wizard.js     setup wizard UI
 ui/js/faq/twitch-cli.js   "Twitch-Cli Setup & Details" content
 ui/js/toast.js            slide-up success / error popups
 ```

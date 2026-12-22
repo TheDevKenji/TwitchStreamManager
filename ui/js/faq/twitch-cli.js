@@ -1,5 +1,6 @@
 // FAQ section: "Twitch-Cli Setup & Details"
 import { api } from "../api.js";
+import { openWizard } from "../setup/wizard.js";
 
 const LINKS = {
   scoop: "https://scoop.sh/",
@@ -38,7 +39,11 @@ export const twitchCliSection = {
       <div class="note warn"><b>Streaming?</b> Keep your Client Secret and the output of <code>twitch token</code> off screen.
       Anyone who sees them can control your channel. If one leaks, open the Twitch developer console and click <b>New Secret</b>.</div>
 
-      <h2>Setup (about 10 minutes)</h2>
+      <div class="note"><b>Easiest way:</b> the setup wizard does all of this for you in the background, no terminal needed.
+      <div style="margin-top:8px"><button class="btn primary" id="faq-wizard">Open Setup Wizard</button></div>
+      The same wizard is under Settings (gear icon) &gt; Redo Setup Wizard.</div>
+
+      <h2>Manual setup (about 10 minutes)</h2>
 
       ${step(1, "Install Scoop", `
         <p>Scoop is a small installer for command line tools. Open <b>PowerShell</b> (not as admin) and run these two lines, one at a time.
@@ -119,6 +124,7 @@ export const twitchCliSection = {
       })
     );
     el.querySelectorAll("[data-url]").forEach((a) => a.addEventListener("click", () => api.openUrl(a.dataset.url)));
+    el.querySelector("#faq-wizard").addEventListener("click", () => openWizard({ redo: true }));
 
     api.appInfo().then((info) => {
       if (info.config_path) el.querySelector("#cfg-path").textContent = info.config_path;

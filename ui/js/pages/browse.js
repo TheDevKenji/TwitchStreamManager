@@ -3,6 +3,7 @@ import { api, log } from "../api.js";
 import { icons } from "../icons.js";
 import { showToast } from "../toast.js";
 import { navigate } from "../router.js";
+import { openWizard } from "../setup/wizard.js";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -12,7 +13,8 @@ export const browsePage = {
   icon: icons.search,
   position: "top",
   render,
-  onShow() {
+  onShow(params = {}) {
+    if (params.reload && els.grid) { refreshCurrent(); startSearch(state.query); }
     const input = document.querySelector("#browse-search");
     if (input) setTimeout(() => input.focus(), 0);
   },
@@ -195,7 +197,7 @@ function showLoadError(err) {
       <h3>${setup ? "Missing Twitch-Cli or Incomplete Setup" : "Couldn't load categories"}</h3>
       <div class="detail"></div>
       <div>
-        ${setup ? `<button class="btn primary" data-act="faq">Learn More</button>` : ""}
+        ${setup ? `<button class="btn primary" data-act="wizard">Open Setup Wizard</button><button class="btn" data-act="faq">Learn More</button>` : ""}
         <button class="btn" data-act="retry">Try again</button>
       </div>
     </div>`;
@@ -203,6 +205,8 @@ function showLoadError(err) {
   els.grid.querySelector('[data-act="retry"]').addEventListener("click", () => { refreshCurrent(); startSearch(state.query); });
   const faq = els.grid.querySelector('[data-act="faq"]');
   if (faq) faq.addEventListener("click", () => navigate("faq", { section: "twitch-cli" }));
+  const wiz = els.grid.querySelector('[data-act="wizard"]');
+  if (wiz) wiz.addEventListener("click", () => openWizard());
 }
 
 function makeCard(cat) {
@@ -257,7 +261,7 @@ function showErrorToast(err, fallbackText) {
     showToast({
       type: "error",
       text: "Missing Twitch-Cli or Incomplete Setup",
-      action: { label: "Learn More", onClick: () => navigate("faq", { section: "twitch-cli" }) },
+      action: { label: "Open Setup Wizard", onClick: () => openWizard() },
     });
   } else {
     const detail = err && err.message ? `: ${err.message}` : "";

@@ -15,7 +15,29 @@ export const api = {
   setCategory: (id, name) => call("set_category", { id, name }),
   appInfo: () => call("app_info"),
   openUrl: (url) => call("open_url", { url }),
+
+  // Setup wizard
+  setupStatus: (begin = false) => call("setup_status", { begin }),
+  setupInstallScoop: () => call("setup_install_scoop"),
+  setupInstallCli: () => call("setup_install_cli"),
+  setupConfigure: (clientId, clientSecret) => call("setup_configure", { clientId, clientSecret }),
+  setupLogin: (switchAccount = false) => call("setup_login", { switchAccount }),
+  setupCancel: () => call("setup_cancel"),
+  setupTest: () => call("setup_test"),
+  setupFinish: () => call("setup_finish"),
+  setupUseCliPath: (path) => call("setup_use_cli_path", { path }),
+  pickFolder: () => call("pick_folder"),
 };
+
+const mockLogListeners = new Set();
+/** Live output lines from setup steps: cb({ step, line }). Returns an unsubscribe function. */
+export async function onSetupLog(cb) {
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) return ev.listen("setup-log", (e) => cb(e.payload));
+  mockLogListeners.add(cb);
+  return () => mockLogListeners.delete(cb);
+}
+const mockLog = (step, line) => mockLogListeners.forEach((cb) => cb({ step, line }));
 
 /** Writes to logs/app.log (and the debug console). */
 export function log(level, ...parts) {
@@ -60,8 +82,63 @@ async function mock(cmd, args) {
       if (localStorage.getItem("mockFail") === "1") throw { kind: "setup", message: "Twitch CLI not found ('twitch')" };
       mockCurrent = { id: args.id, name: args.name };
       return null;
-    case "app_info": return { version: "preview", debug: false, config_path: "C:\\...\\config.ini", log_path: "C:\\...\\logs\\app.log" };
+    case "app_info": return { version: "preview", debug: false, simulate_setup: mockSim(), config_path: "C:\\...\\config.ini", log_path: "C:\\...\\logs\\app.log", cli_path: mockSetup() === "missing" ? null : "C:\\Users\\you\\scoop\\shims\\twitch.exe" };
+    default: return mockSetupCmd(cmd, args);
     case "open_url": window.open(args.url, "_blank"); return null;
     case "log_from_ui": return null;
+  }
+}
+
+// Preview-only setup mock. In the browser console:
+//   localStorage.mockSetup = "missing" | "incomplete" | "ok";  localStorage.mockSim = "1"
+const mockSetup = () => localStorage.getItem("mockSetup") || "ok";
+const mockSim = () => localStorage.getItem("mockSim") === "1";
+let mockCancel = false;
+async function mockSteps(step, lines, ms = 350) {
+  for (const l of lines) { await wait(ms); mockLog(step, l); }
+}
+async function mockSetupCmd(cmd, args) {
+  const s = mockSetup();
+  const ok = s === "ok";
+  switch (cmd) {
+    case "setup_status": return {
+      simulate: mockSim(), needs_setup: mockSim() || !ok, reason: s,
+      scoop_path: s === "missing" ? null : "C:\\Users\\you\\scoop\\shims\\scoop.ps1",
+      git_path: "C:\\Program Files\\Git\\cmd\\git.exe",
+      cli_path: s === "missing" ? null : "C:\\Users\\you\\scoop\\shims\\twitch.exe",
+      cli_version: s === "missing" ? null : "twitch-cli/1.1.24",
+      configured: ok, client_id_hint: ok ? "abcd…wxyz" : null, logged_in: ok, has_scope: ok,
+      cli_config_path: "C:\\Users\\you\\AppData\\Roaming\\twitch-cli\\.twitch-cli.env",
+      login_port: 3000, scope: "channel:manage:broadcast",
+    };
+    case "setup_install_scoop":
+      await mockSteps("scoop", ["> Pre-install checks (PowerShell)", "Checks passed: PowerShell 5, not admin, execution policy RemoteSigned, network OK.", "> Install Scoop (irm get.scoop.sh | iex)", "Initializing...", "Downloading...", "Extracting...", "Creating shim...", "Scoop was installed successfully!"]);
+      return { message: "Scoop installed", path: "C:\\Users\\you\\scoop", simulated: mockSim() };
+    case "setup_install_cli":
+      await mockSteps("cli", ["Latest Twitch CLI in the bucket: 1.1.24", "> scoop bucket add twitch https://github.com/twitchdev/scoop-bucket.git", "The twitch bucket was added successfully.", "> scoop install twitch-cli", "Installing 'twitch-cli' (1.1.24) [64bit]", "'twitch-cli' (1.1.24) was installed successfully!"]);
+      return { message: "Twitch CLI installed", path: "C:\\Users\\you\\scoop\\shims\\twitch.exe", simulated: mockSim() };
+    case "setup_configure":
+      await mockSteps("app", ["Checking your Client ID and Secret with Twitch…"], 600);
+      if (!/^[a-z0-9]{30,31}$/i.test(args.clientId.trim())) throw { kind: "setup", message: "That doesn't look like a Client ID. It's 30 letters and numbers, shown under your app's Manage page." };
+      if (args.clientSecret.trim().startsWith("bad")) throw { kind: "setup", message: "Twitch says the Client Secret is wrong. On your app's Manage page click New Secret, then paste the new one here." };
+      mockLog("app", "Twitch accepted the Client ID and Secret.");
+      return { message: "Client ID and Secret saved", path: null, simulated: mockSim() };
+    case "setup_login":
+      mockCancel = false;
+      mockLog("login", '> twitch token -u -s "channel:manage:broadcast"');
+      await mockSteps("login", ["Opening browser. Press Ctrl+C to cancel...", "Waiting for authorization response ..."], 300);
+      for (let i = 0; i < 20; i++) { if (mockCancel) throw { kind: "cancelled", message: "Cancelled" }; await wait(250); }
+      mockLog("login", "Successfully generated User Access Token.");
+      return { message: "Logged in", path: null, simulated: mockSim() };
+    case "setup_cancel": mockCancel = true; return null;
+    case "setup_test":
+      await mockSteps("test", ["> twitch api get users"], 600);
+      return { id: "12345678", login: "yourchannel", display_name: "YourChannel", profile_image_url: "" };
+    case "setup_finish": return null;
+    case "setup_use_cli_path":
+      await wait(500);
+      if (!args.path.toLowerCase().includes("twitch") && !args.path.toLowerCase().includes("scoop")) throw { kind: "setup", message: "No twitch.exe in that folder. Choose the folder that has twitch.exe in it (for Scoop that's usually C:\\Users\\<you>\\scoop\\shims)." };
+      return { message: "Using twitch-cli/1.1.24", path: args.path + "\\twitch.exe", simulated: mockSim() };
+    case "pick_folder": return "C:\\Users\\you\\scoop\\shims";
   }
 }

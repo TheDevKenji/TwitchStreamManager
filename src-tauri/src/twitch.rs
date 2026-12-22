@@ -44,29 +44,68 @@ pub struct CategoryPage {
 
 pub struct TwitchCli {
     pub exe: String,
+    /// Use this CLI config file instead of the normal one (used by the simulated setup,
+    /// so your real Twitch CLI login is never touched).
+    pub config: Option<std::path::PathBuf>,
+}
+
+/// A Command that never shows a console window on Windows.
+pub fn hidden_command(program: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TwitchUser {
+    pub id: String,
+    pub login: String,
+    pub display_name: String,
+    pub profile_image_url: String,
 }
 
 impl TwitchCli {
+    pub fn new(exe: impl Into<String>) -> Self {
+        Self { exe: exe.into(), config: None }
+    }
+
+    /// Full argument list, with `--config` added when a sandbox config is used.
+    pub fn full_args(&self, args: &[String]) -> Vec<String> {
+        let mut all = args.to_vec();
+        if let Some(c) = &self.config {
+            all.push("--config".into());
+            all.push(c.display().to_string());
+        }
+        all
+    }
+
     /// Runs `twitch <args>` with no console window and returns the parsed JSON
     /// body (None for an empty reply, e.g. 204 No Content).
     pub fn run(&self, args: &[String]) -> Result<Option<Value>, AppError> {
+        let args = self.full_args(args);
         log_debug!("twitch {}", args.join(" "));
-        let mut cmd = Command::new(&self.exe);
-        cmd.args(args)
+        let mut cmd = hidden_command(&self.exe);
+        cmd.args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
 
         let mut child = cmd.spawn().map_err(|e| {
             log_error!("Could not start Twitch CLI '{}': {e}", self.exe);
             if e.kind() == std::io::ErrorKind::NotFound {
                 AppError::setup(format!("Twitch CLI not found ('{}')", self.exe))
+            } else if matches!(e.raw_os_error(), Some(225) | Some(1260) | Some(4551)) {
+                // 225 = virus detected, 1260 = blocked by policy, 4551 = Smart App Control / WDAC
+                AppError::setup(format!(
+                    "Windows blocked the Twitch CLI from starting (antivirus or Smart App Control): {}",
+                    self.exe
+                ))
             } else {
                 AppError::setup(format!("Could not start Twitch CLI: {e}"))
             }
@@ -139,13 +178,25 @@ impl TwitchCli {
 
     /// ID of the account the Twitch CLI is logged in as.
     pub fn own_user_id(&self) -> Result<String, AppError> {
+        Ok(self.own_user()?.id)
+    }
+
+    /// The account the Twitch CLI is logged in as.
+    pub fn own_user(&self) -> Result<TwitchUser, AppError> {
         let v = self.get("users", &[])?;
-        v["data"][0]["id"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| {
-                AppError::setup("Couldn't read your channel ID. Log in with a user token (twitch token -u ...)")
-            })
+        let u = &v["data"][0];
+        let s = |k: &str| u[k].as_str().unwrap_or_default().to_string();
+        if s("id").is_empty() {
+            return Err(AppError::setup(
+                "Couldn't read your channel ID. Log in with a user token (Settings > Redo Setup Wizard)",
+            ));
+        }
+        Ok(TwitchUser {
+            id: s("id"),
+            login: s("login"),
+            display_name: s("display_name"),
+            profile_image_url: s("profile_image_url"),
+        })
     }
 
     /// Returns (game_id, game_name) currently set on the channel.
