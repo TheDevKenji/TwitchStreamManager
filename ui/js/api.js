@@ -13,6 +13,9 @@ export const api = {
   searchCategories: (query, after = null) => call("search_categories", { query, after }),
   currentCategory: () => call("current_category"),
   setCategory: (id, name) => call("set_category", { id, name }),
+  streamInfo: () => call("stream_info"),
+  /** changes: any of { title, tags, language, labels, branded_content } */
+  updateStreamInfo: (changes) => call("update_stream_info", { changes }),
   appInfo: () => call("app_info"),
   openUrl: (url) => call("open_url", { url }),
 
@@ -67,6 +70,7 @@ function mockList(q) {
   return all.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
     .map((c, i) => ({ ...c, box_art_url: mockArt(c.name, i) }));
 }
+let mockInfo = { title: "Chill lofi beats and reacting to clips", tags: ["lofi", "English", "react", "commentary", "copslop", "funny", "vtuber"], language: "en", labels: ["MatureGame"], branded_content: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function mock(cmd, args) {
   await wait(cmd === "set_category" ? 700 : 250);
@@ -81,6 +85,14 @@ async function mock(cmd, args) {
     case "set_category":
       if (localStorage.getItem("mockFail") === "1") throw { kind: "setup", message: "Twitch CLI not found ('twitch')" };
       mockCurrent = { id: args.id, name: args.name };
+      return null;
+    case "stream_info":
+      if (localStorage.getItem("mockFail") === "1") throw { kind: "setup", message: "Twitch CLI not found ('twitch')" };
+      return { ...mockInfo, broadcaster_id: "12345678", category: { ...mockCurrent, box_art_url: mockArt(mockCurrent.name, 0) } };
+    case "update_stream_info":
+      await wait(500);
+      if (localStorage.getItem("mockFail") === "1") throw { kind: "api", message: "Twitch API 400: The request was rejected" };
+      mockInfo = { ...mockInfo, ...args.changes };
       return null;
     case "app_info": return { version: "preview", debug: false, simulate_setup: mockSim(), config_path: "C:\\...\\config.ini", log_path: "C:\\...\\logs\\app.log", cli_path: mockSetup() === "missing" ? null : "C:\\Users\\you\\scoop\\shims\\twitch.exe" };
     default: return mockSetupCmd(cmd, args);

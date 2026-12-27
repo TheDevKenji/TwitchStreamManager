@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Building Twitch Category Picker
+title Building Twitch Stream Manager
 cd /d "%~dp0"
 
 where cargo >nul 2>nul
@@ -22,9 +22,9 @@ if errorlevel 1 (
 cd ..
 
 if not exist dist mkdir dist
-copy /y "src-tauri\target\release\twitch-category-picker.exe" "dist\TwitchCategoryPicker.exe" >nul
+copy /y "src-tauri\target\release\twitch-stream-manager.exe" "dist\TwitchStreamManager.exe" >nul
 echo.
-echo Done! Your app is at: %cd%\dist\TwitchCategoryPicker.exe
+echo Done! Your app is at: %cd%\dist\TwitchStreamManager.exe
 echo config.ini and a logs folder are created next to it on first launch.
 start "" explorer "%cd%\dist"
 pause

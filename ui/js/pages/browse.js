@@ -2,6 +2,7 @@
 import { api, log } from "../api.js";
 import { icons } from "../icons.js";
 import { showToast } from "../toast.js";
+import { showErrorToast } from "../errors.js";
 import { navigate } from "../router.js";
 import { openWizard } from "../setup/wizard.js";
 
@@ -253,18 +254,5 @@ async function setCategory(cat, card) {
     btn.disabled = false;
     card.classList.remove("busy");
     state.busy = false;
-  }
-}
-
-function showErrorToast(err, fallbackText) {
-  if (err && err.kind === "setup") {
-    showToast({
-      type: "error",
-      text: "Missing Twitch-Cli or Incomplete Setup",
-      action: { label: "Open Setup Wizard", onClick: () => openWizard() },
-    });
-  } else {
-    const detail = err && err.message ? `: ${err.message}` : "";
-    showToast({ type: "error", text: `${fallbackText}${detail}` });
   }
 }

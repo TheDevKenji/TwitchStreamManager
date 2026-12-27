@@ -1,8 +1,9 @@
 //! Everything that talks to Twitch goes through the Twitch CLI (`twitch api ...`),
 //! so this app never sees or stores your client secret or tokens.
 
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -68,6 +69,112 @@ pub struct TwitchUser {
     pub login: String,
     pub display_name: String,
     pub profile_image_url: String,
+}
+
+/// Content classification labels a streamer can switch on and off.
+/// "MatureGame" also exists, but Twitch sets that one itself from the category.
+const EDITABLE_LABELS: [&str; 6] = [
+    "SexualThemes",
+    "DrugsIntoxication",
+    "ViolentGraphic",
+    "Gambling",
+    "ProfanityVulgarity",
+    "DebatedSocialIssuesAndPolitics",
+];
+
+/// The channel's current stream info.
+#[derive(Debug, Clone, Serialize)]
+pub struct StreamInfo {
+    pub broadcaster_id: String,
+    pub title: String,
+    /// None when no category is set.
+    pub category: Option<Category>,
+    pub tags: Vec<String>,
+    pub language: String,
+    pub labels: Vec<String>,
+    pub branded_content: bool,
+}
+
+/// Changes to send to Twitch. Fields left as None are not touched.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StreamChanges {
+    pub title: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub language: Option<String>,
+    /// The full set of labels that should be on; every other editable label is turned off.
+    pub labels: Option<Vec<String>>,
+    pub branded_content: Option<bool>,
+}
+
+impl StreamChanges {
+    /// Body for PATCH channels.
+    fn body(&self) -> Value {
+        let mut body = serde_json::Map::new();
+        if let Some(t) = &self.title {
+            body.insert("title".into(), json!(t.trim()));
+        }
+        if let Some(t) = &self.tags {
+            body.insert("tags".into(), json!(t));
+        }
+        if let Some(l) = &self.language {
+            body.insert("broadcaster_language".into(), json!(l));
+        }
+        if let Some(on) = &self.labels {
+            let labels: Vec<Value> = EDITABLE_LABELS
+                .iter()
+                .map(|id| json!({ "id": id, "is_enabled": on.iter().any(|l| l == id) }))
+                .collect();
+            body.insert("content_classification_labels".into(), json!(labels));
+        }
+        if let Some(b) = self.branded_content {
+            body.insert("is_branded_content".into(), json!(b));
+        }
+        Value::Object(body)
+    }
+
+    /// True if everything that was changed now shows up in `now`.
+    fn applied_in(&self, now: &StreamInfo) -> bool {
+        fn set(v: &[String]) -> BTreeSet<String> {
+            v.iter().map(|s| s.to_lowercase()).collect()
+        }
+        let editable = |v: &[String]| -> BTreeSet<String> {
+            v.iter().filter(|l| EDITABLE_LABELS.contains(&l.as_str())).cloned().collect()
+        };
+        self.title.as_ref().is_none_or(|t| t.trim() == now.title.trim())
+            && self.tags.as_ref().is_none_or(|t| set(t) == set(&now.tags))
+            && self.language.as_ref().is_none_or(|l| *l == now.language)
+            && self.labels.as_ref().is_none_or(|l| editable(l) == editable(&now.labels))
+            && self.branded_content.is_none_or(|b| b == now.branded_content)
+    }
+}
+
+/// Reads a GET channels reply. The category has no picture yet.
+fn parse_stream_info(v: &Value) -> Result<StreamInfo, AppError> {
+    let ch = &v["data"][0];
+    if !ch.is_object() {
+        return Err(AppError::api("Twitch didn't return any info for your channel"));
+    }
+    let text = |k: &str| ch[k].as_str().unwrap_or_default().to_string();
+    let list = |k: &str| -> Vec<String> {
+        ch[k].as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let game_id = text("game_id");
+    let category = (!game_id.is_empty() && game_id != "0").then(|| Category {
+        id: game_id,
+        name: text("game_name"),
+        box_art_url: String::new(),
+    });
+    Ok(StreamInfo {
+        broadcaster_id: text("broadcaster_id"),
+        title: text("title"),
+        category,
+        tags: list("tags"),
+        language: text("broadcaster_language"),
+        labels: list("content_classification_labels"),
+        branded_content: ch["is_branded_content"].as_bool().unwrap_or(false),
+    })
 }
 
 impl TwitchCli {
@@ -209,8 +316,49 @@ impl TwitchCli {
         ))
     }
 
-    pub fn set_category(&self, broadcaster_id: &str, game_id: &str) -> Result<(), AppError> {
-        let body = serde_json::json!({ "game_id": game_id }).to_string();
+    fn channel_info(&self, broadcaster_id: &str) -> Result<StreamInfo, AppError> {
+        parse_stream_info(&self.get("channels", &[("broadcaster_id", broadcaster_id)])?)
+    }
+
+    /// Current stream info, including the category picture.
+    pub fn stream_info(&self, broadcaster_id: &str) -> Result<StreamInfo, AppError> {
+        let mut info = self.channel_info(broadcaster_id)?;
+        if let Some(cat) = info.category.as_mut() {
+            // The picture is a nice-to-have, so a failure here doesn't hide everything else.
+            match self.get("games", &[("id", &cat.id)]) {
+                Ok(v) => {
+                    if let Some(c) = parse_page(&v).items.into_iter().next() {
+                        cat.box_art_url = c.box_art_url;
+                    }
+                }
+                Err(e) => log_warn!("Couldn't get the category picture: {}", e.message),
+            }
+        }
+        Ok(info)
+    }
+
+    pub fn update_stream_info(&self, broadcaster_id: &str, changes: &StreamChanges) -> Result<(), AppError> {
+        let body = changes.body();
+        if body.as_object().is_some_and(|b| b.is_empty()) {
+            return Ok(());
+        }
+        self.patch_channel(broadcaster_id, &body)?;
+        // Double-check it actually changed. Twitch can take a moment to show the new values.
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(700));
+            }
+            let now = self.channel_info(broadcaster_id)?;
+            if changes.applied_in(&now) {
+                log_info!("Stream info updated");
+                return Ok(());
+            }
+            log_warn!("Check {} after PATCH: Twitch still reports {now:?}", attempt + 1);
+        }
+        Err(AppError::api("Twitch accepted the change but still shows the old value"))
+    }
+
+    fn patch_channel(&self, broadcaster_id: &str, body: &Value) -> Result<(), AppError> {
         let args: Vec<String> = vec![
             "api".into(),
             "patch".into(),
@@ -218,9 +366,13 @@ impl TwitchCli {
             "-q".into(),
             format!("broadcaster_id={broadcaster_id}"),
             "-b".into(),
-            body,
+            body.to_string(),
         ];
-        self.run(&args)?;
+        self.run(&args).map(|_| ())
+    }
+
+    pub fn set_category(&self, broadcaster_id: &str, game_id: &str) -> Result<(), AppError> {
+        self.patch_channel(broadcaster_id, &json!({ "game_id": game_id }))?;
         // Double-check it actually changed (PATCH returns no body on success).
         let (now_id, now_name) = self.current_category(broadcaster_id)?;
         if now_id == game_id {
@@ -345,6 +497,45 @@ mod tests {
             sized_box_art("https://static-cdn.jtvnw.net/ttv-boxart/509658-52x72.jpg"),
             "https://static-cdn.jtvnw.net/ttv-boxart/509658-285x380.jpg"
         );
+    }
+
+    #[test]
+    fn stream_info_parse_and_changes() {
+        let v: Value = serde_json::from_str(
+            r#"{"data":[{"broadcaster_id":"1","broadcaster_language":"en","game_id":"509658","game_name":"Just Chatting",
+            "title":"Hi \"there\" 🎮","tags":["English","lofi"],"content_classification_labels":["Gambling","MatureGame"],
+            "is_branded_content":false}]}"#,
+        )
+        .unwrap();
+        let info = parse_stream_info(&v).unwrap();
+        assert_eq!(info.category.as_ref().unwrap().name, "Just Chatting");
+        assert_eq!(info.tags, ["English", "lofi"]);
+
+        // Only the changed field is sent.
+        let c = StreamChanges { title: Some(" New ".into()), ..Default::default() };
+        assert_eq!(c.body(), json!({ "title": "New" }));
+        assert!(!c.applied_in(&info));
+
+        // Clearing tags sends an empty list, not nothing.
+        let c = StreamChanges { tags: Some(vec![]), ..Default::default() };
+        assert_eq!(c.body(), json!({ "tags": [] }));
+
+        // Every editable label is sent on or off; MatureGame never is.
+        let c = StreamChanges { labels: Some(vec!["Gambling".into(), "MatureGame".into()]), ..Default::default() };
+        let body = c.body();
+        let sent = body["content_classification_labels"].as_array().unwrap();
+        assert_eq!(sent.len(), 6);
+        assert!(sent.iter().all(|l| l["is_enabled"] == json!(l["id"] == "Gambling")));
+        assert!(c.applied_in(&info));
+
+        // Twitch may change the order or capitals of tags.
+        let c = StreamChanges { tags: Some(vec!["Lofi".into(), "english".into()]), ..Default::default() };
+        assert!(c.applied_in(&info));
+
+        let none: Value = serde_json::from_str(r#"{"data":[{"game_id":"","tags":null}]}"#).unwrap();
+        let info = parse_stream_info(&none).unwrap();
+        assert!(info.category.is_none() && info.tags.is_empty());
+        assert!(parse_stream_info(&json!({ "data": [] })).is_err());
     }
 
     #[test]

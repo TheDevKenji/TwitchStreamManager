@@ -2,7 +2,8 @@
 import { log, api } from "./api.js";
 import { registerPage, navigate, setPageEnabled } from "./router.js";
 import { browsePage } from "./pages/browse.js";
-import { homePage } from "./pages/home.js";
+import { homePage, registerHomeTab } from "./pages/home.js";
+import { streamInfoTab } from "./home/stream-info.js";
 import { faqPage, registerFaqSection } from "./pages/faq.js";
 import { settingsPage } from "./pages/settings.js";
 import { openWizard, onWizardClosed } from "./setup/wizard.js";
@@ -15,11 +16,14 @@ registerPage(homePage);
 registerPage(settingsPage);
 registerPage(faqPage);
 
+// Home sub-tabs (add more here).
+registerHomeTab(streamInfoTab);
+
 // FAQ sections (add more here).
 registerFaqSection(twitchCliSection);
 
 // Handy for future features and for poking around in debug mode.
-window.TCP = { navigate, registerPage, registerFaqSection, setPageEnabled, showToast, api, openWizard };
+window.TCP = { navigate, registerPage, registerHomeTab, registerFaqSection, setPageEnabled, showToast, api, openWizard };
 
 api.appInfo().then((i) => log("info", `UI ready (v${i.version}, debug=${i.debug}, simulate_setup=${i.simulate_setup})`)).catch(() => {});
 navigate("browse");

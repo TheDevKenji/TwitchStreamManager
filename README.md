@@ -1,6 +1,6 @@
-# Twitch Category Picker
+# Twitch Stream Manager
 
-A small Windows app to browse Twitch categories and set your stream category with one click.
+A small Windows app to edit your Twitch stream info and set your category with one click. It used to be called Twitch Category Picker.
 Built with Rust + [Tauri 2](https://v2.tauri.app/) (the UI is HTML/CSS shown through Windows' built-in WebView2).
 
 ## Build the .exe
@@ -8,11 +8,11 @@ Built with Rust + [Tauri 2](https://v2.tauri.app/) (the UI is HTML/CSS shown thr
 Needs: Rust (rustup, MSVC toolchain) and the Visual Studio C++ Build Tools, which you already have if `cargo build` works for other projects.
 
 1. Double-click `build.bat`.
-2. Wait for "Done!". The app is `dist\TwitchCategoryPicker.exe`.
+2. Wait for "Done!". The app is `dist\TwitchStreamManager.exe`.
 
 Or by hand: `cd src-tauri` then `cargo build --release`. The exe lands in `src-tauri\target\release\`.
 
-You can copy `TwitchCategoryPicker.exe` anywhere. The UI is built into it.
+You can copy `TwitchStreamManager.exe` anywhere. The UI is built into it.
 
 ## Before first use
 
@@ -22,7 +22,7 @@ The only part done in a browser is registering the Twitch app (dev.twitch.tv, on
 
 ### Testing the wizard without a VM
 
-Set `simulate_setup=true` in config.ini and restart. The wizard opens on every start and every step runs its real checks (PowerShell version, admin rights, execution policy, network, Git, your Client ID/Secret checked with Twitch, a real browser login), but nothing on the PC changes: installs are skipped, config.ini isn't written, and the Twitch CLI is pointed at a throwaway config in `%LOCALAPPDATA%\TwitchCategoryPicker\setup-simulation` that is deleted when the wizard closes. The Details panel and the log show `[Simulation] Would run: ...` for every skipped command.
+Set `simulate_setup=true` in config.ini and restart. The wizard opens on every start and every step runs its real checks (PowerShell version, admin rights, execution policy, network, Git, your Client ID/Secret checked with Twitch, a real browser login), but nothing on the PC changes: installs are skipped, config.ini isn't written, and the Twitch CLI is pointed at a throwaway config in `%LOCALAPPDATA%\TwitchStreamManager\setup-simulation` that is deleted when the wizard closes. The Details panel and the log show `[Simulation] Would run: ...` for every skipped command.
 
 ## config.ini (created next to the exe on first launch)
 
@@ -33,7 +33,15 @@ Set `simulate_setup=true` in config.ini and restart. The wizard opens on every s
 | `broadcaster_id` | blank | Your channel ID. Blank = looked up from your CLI login |
 | `twitch_cli_path` | `twitch` | Command or full path for the Twitch CLI |
 
-Logs: `logs\app.log` next to the exe (falls back to `%LOCALAPPDATA%\TwitchCategoryPicker\logs`).
+Logs: `logs\app.log` next to the exe (falls back to `%LOCALAPPDATA%\TwitchStreamManager\logs`).
+
+## Stream Info: what the app can't change
+
+Twitch's API has no way to set the **Go Live Notification** or **Rerun**, so they aren't in the app. Set them on Twitch. The **Mature-rated Games** label is set by Twitch from your category.
+
+## Updating from Twitch Category Picker
+
+Your Twitch login is kept by the Twitch CLI, so the new name doesn't affect it. `config.ini` sits next to the exe: if you put the new exe in another folder, copy it over. `identifier` in `tauri.conf.json` still has the old name on purpose, because Windows uses it for the app's data folder.
 
 ## Project layout
 
@@ -47,7 +55,10 @@ src-tauri/src/logger.rs   log file
 ui/index.html, styles.css
 ui/js/router.js           sidebar pages: registerPage(), navigate(), setPageEnabled()
 ui/js/pages/browse.js     category grid, search, Set Category
-ui/js/pages/home.js       Home placeholder (disabled for now)
+ui/js/pages/home.js       Home page and its sub-tabs: registerHomeTab()
+ui/js/home/stream-info.js Home > Stream Info (title, tags, language, labels, branded content)
+ui/js/home/stream-options.js languages, content labels, limits and links it uses
+ui/js/errors.js           red popup for failed Twitch calls
 ui/js/pages/faq.js        FAQ page: registerFaqSection()
 ui/js/pages/settings.js   Settings page (Redo Setup Wizard)
 ui/js/setup/wizard.js     setup wizard UI
@@ -57,7 +68,7 @@ ui/js/toast.js            slide-up success / error popups
 
 ### Adding things later
 
-- **Enable Home:** set `disabled: false` in `ui/js/pages/home.js` and put content in `render()`.
+- **New Home sub-tab:** make a file exporting `{ id, title, render(el), onShow() }`, then add `registerHomeTab(yourTab)` in `ui/js/app.js`.
 - **New FAQ tab:** make a file like `ui/js/faq/twitch-cli.js` exporting `{ id, title, render(el) }`, then add `registerFaqSection(yourSection)` in `ui/js/app.js`.
 - **New sidebar page:** `registerPage({ id, label, icon, position: "top" | "bottom", render(el) })` in `ui/js/app.js`.
 

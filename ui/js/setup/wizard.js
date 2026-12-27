@@ -31,7 +31,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 export async function openWizard({ redo = false } = {}) {
   if (w) return;
-  w = { redo, step: -1, done: {}, busy: false, status: null, appName: `Category Picker ${1000 + Math.floor(Math.random() * 9000)}` };
+  w = { redo, step: -1, done: {}, busy: false, status: null, appName: `Stream Manager ${1000 + Math.floor(Math.random() * 9000)}` };
   buildShell();
   setBody(`<div class="wz-loading"><span class="spinner big"></span>Checking this PC…</div>`);
   try {
@@ -471,7 +471,7 @@ function login() {
   setBody(`
     ${stepHead("Log in with Twitch", "Your browser opens Twitch's Authorize page. Click <b>Authorize</b>, then come back here. The app picks up the login by itself, so there's nothing to copy or paste.")}
     ${simNote("This is a real login in your browser, but the token goes into the sandbox, so your real Twitch CLI login stays as it is.")}
-    <div class="wz-result">${w.done.login ? okLine("Logged in with permission to change your category.") : ""}</div>
+    <div class="wz-result">${w.done.login ? okLine("Logged in with permission to change your stream info.") : ""}</div>
     <div class="wz-actions">
       <button class="btn primary big" data-act="login">${w.done.login ? "Log in Again" : "Log in with Twitch"}</button>
       <button class="btn" data-act="cancel" hidden>Cancel</button>
@@ -481,7 +481,7 @@ function login() {
       <span class="link" data-url="${DEV_CONSOLE_APPS}">Open your apps</span>, fix it, save, then try again.
       <br><b>Browser didn't open?</b> Cancel and click Log in again.
     </div>
-    <p class="wz-small">Permission asked for: <code>${esc(s.scope)}</code> (change your stream's category). ${w.done.login ? `<button class="linkish" data-act="switch">Log in with a different account</button>` : ""}</p>`);
+    <p class="wz-small">Permission asked for: <code>${esc(s.scope)}</code> (change your stream's category, title and other info). ${w.done.login ? `<button class="linkish" data-act="switch">Log in with a different account</button>` : ""}</p>`);
   setFoot({ next: "Next", nextEnabled: !!w.done.login });
   w.onNext = nextStep;
 

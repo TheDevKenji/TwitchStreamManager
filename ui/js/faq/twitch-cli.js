@@ -63,7 +63,7 @@ export const twitchCliSection = {
         <ol>
           <li>Open the ${link("console", "Twitch developer console")} and log in with your streaming account.</li>
           <li>Click <b>Register Your Application</b>.</li>
-          <li><b>Name:</b> anything unique, for example <code>YourName Category Picker</code>.</li>
+          <li><b>Name:</b> anything unique, for example <code>YourName Stream Manager</code>.</li>
           <li><b>OAuth Redirect URLs:</b> exactly <code>http://localhost:3000</code></li>
           <li><b>Category:</b> Application Integration. <b>Client Type:</b> Confidential.</li>
           <li>Click <b>Create</b>, then <b>Manage</b>. Copy the <b>Client ID</b>, and click <b>New Secret</b> to get the <b>Client Secret</b>.</li>
@@ -73,8 +73,8 @@ export const twitchCliSection = {
         <p>Run this and paste the Client ID and Client Secret from step 3 when it asks:</p>
         ${code("twitch configure")}`)}
 
-      ${step(5, "Log in with permission to change your category", `
-        <p>This opens your browser. Click <b>Authorize</b>. The scope <code>channel:manage:broadcast</code> is what allows category changes.</p>
+      ${step(5, "Log in with permission to change your stream info", `
+        <p>This opens your browser. Click <b>Authorize</b>. The scope <code>channel:manage:broadcast</code> is what allows category, title and other stream info changes.</p>
         ${code('twitch token -u -s "channel:manage:broadcast"')}
         <p>Docs: ${link("tokenDocs", "token command")} · ${link("scopes", "all scopes")}</p>`)}
 
@@ -90,6 +90,8 @@ export const twitchCliSection = {
         <tr><td>Search</td><td><code>twitch api get search/categories -q query=…</code></td></tr>
         <tr><td>Read your current category</td><td><code>twitch api get channels -q broadcaster_id=…</code></td></tr>
         <tr><td>Set the category</td><td><code>twitch api patch channels -q broadcaster_id=… -b {"game_id":"…"}</code></td></tr>
+        <tr><td>Read your stream info (Home)</td><td><code>twitch api get channels -q broadcaster_id=…</code>, then <code>twitch api get games -q id=…</code> for the category picture</td></tr>
+        <tr><td>Change title, tags, language, labels or branded content</td><td><code>twitch api patch channels -q broadcaster_id=… -b {"title":"…"}</code> (only the part you changed is sent)</td></tr>
         <tr><td>Find your channel ID</td><td><code>twitch api get users</code> (only if <code>broadcaster_id</code> is blank in config.ini)</td></tr>
       </table>
 

@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
-/// Permission the app needs to change your category.
+/// Permission the app needs to change your category and stream info.
 pub const SCOPE: &str = "channel:manage:broadcast";
 const SCOOP_INSTALL_URL: &str = "https://get.scoop.sh";
 const BUCKET_URL: &str = "https://github.com/twitchdev/scoop-bucket.git";
@@ -389,7 +389,7 @@ fn sandbox_dir() -> PathBuf {
     std::env::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("TwitchCategoryPicker")
+        .join("TwitchStreamManager")
         .join("setup-simulation")
 }
 

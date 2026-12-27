@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_INI: &str = r#"; Twitch Category Picker settings
+pub const DEFAULT_INI: &str = r#"; Twitch Stream Manager settings
 ; Lines starting with ; are comments. Restart the app after changing anything.
 
 [general]

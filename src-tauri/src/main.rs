@@ -10,7 +10,7 @@ mod twitch;
 use serde::Serialize;
 use std::sync::{Mutex, RwLock};
 use tauri::State;
-use twitch::{AppError, CategoryPage, TwitchCli};
+use twitch::{AppError, CategoryPage, StreamChanges, StreamInfo, TwitchCli};
 
 pub struct AppState {
     cfg: config::Config,
@@ -92,6 +92,25 @@ fn set_category(state: State<AppState>, id: String, name: String) -> Result<(), 
     res
 }
 
+/// Everything the Home > Stream Info tab shows.
+#[tauri::command(async)]
+fn stream_info(state: State<AppState>) -> Result<StreamInfo, AppError> {
+    let id = state.broadcaster_id()?;
+    state.cli().stream_info(&id)
+}
+
+/// Changes only the fields present in `changes`.
+#[tauri::command(async)]
+fn update_stream_info(state: State<AppState>, changes: StreamChanges) -> Result<(), AppError> {
+    log_info!("Updating stream info: {changes:?}");
+    let id = state.broadcaster_id()?;
+    let res = state.cli().update_stream_info(&id, &changes);
+    if let Err(e) = &res {
+        log_error!("Stream info update failed [{}]: {}", e.kind, e.message);
+    }
+    res
+}
+
 #[tauri::command]
 fn app_info(state: State<AppState>) -> AppInfo {
     AppInfo {
@@ -146,7 +165,7 @@ fn main() {
         show_debug_console();
     }
     logger::init(cfg.debug);
-    log_info!("==== Twitch Category Picker {} starting ====", env!("CARGO_PKG_VERSION"));
+    log_info!("==== Twitch Stream Manager {} starting ====", env!("CARGO_PKG_VERSION"));
     // Done after the logger starts so every path it tries ends up in the log.
     let cli_path = config::resolve_twitch_cli(&cfg.twitch_cli_path);
     log_info!(
@@ -174,6 +193,8 @@ fn main() {
             search_categories,
             current_category,
             set_category,
+            stream_info,
+            update_stream_info,
             app_info,
             log_from_ui,
             open_url,

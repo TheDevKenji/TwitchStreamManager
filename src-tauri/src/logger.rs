@@ -1,5 +1,5 @@
 //! Tiny file logger. Writes to `logs/app.log` next to the exe
-//! (or %LOCALAPPDATA%\TwitchCategoryPicker\logs if that folder isn't writable).
+//! (or %LOCALAPPDATA%\TwitchStreamManager\logs if that folder isn't writable).
 //! When debug=true the same lines are also printed to the console window.
 
 use std::fs::{self, File, OpenOptions};
@@ -20,9 +20,9 @@ static LOGGER: OnceLock<Mutex<Logger>> = OnceLock::new();
 fn candidate_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![crate::config::app_dir().join("logs")];
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        dirs.push(PathBuf::from(local).join("TwitchCategoryPicker").join("logs"));
+        dirs.push(PathBuf::from(local).join("TwitchStreamManager").join("logs"));
     }
-    dirs.push(std::env::temp_dir().join("TwitchCategoryPicker").join("logs"));
+    dirs.push(std::env::temp_dir().join("TwitchStreamManager").join("logs"));
     dirs
 }
 

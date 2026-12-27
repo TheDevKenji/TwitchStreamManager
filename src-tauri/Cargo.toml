@@ -1,7 +1,7 @@
 [package]
-name = "twitch-category-picker"
-version = "0.1.0"
-description = "Pick and set your Twitch stream category"
+name = "twitch-stream-manager"
+version = "0.2.0"
+description = "Manage your Twitch stream info and category"
 edition = "2021"
 
 [build-dependencies]
